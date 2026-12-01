@@ -17,12 +17,26 @@ PlasmoidItem {
     property bool hasMutes: false
     property string errorMessage: ""
     property int requestId: 0
+    property int popupCycle: 0
+    property bool needsDetails: false
     readonly property string requestNamespace: Math.random().toString(36).slice(2)
     property var activeRequest: null
     property var queuedActions: []
     signal visibleRowLayoutChanged()
 
     ListModel { id: visibleRows }
+
+    onExpandedChanged: {
+        ++popupCycle;
+        needsDetails = expanded;
+        if (!expanded) {
+            confirmedApps = [];
+            confirmedUnlistedMutes = false;
+            errorMessage = "";
+            syncVisibleRows();
+        }
+        Qt.callLater(root.startNextAction);
+    }
 
     function normalizedRow(app, muted) {
         return {
@@ -136,17 +150,26 @@ PlasmoidItem {
     }
 
     function startNextAction() {
-        if (!activeRequest && queuedActions.length > 0) {
+        if (activeRequest) {
+            return;
+        }
+        if (queuedActions.length > 0) {
             const next = queuedActions.shift();
             startRequest(next.action, next.key);
+        } else if (needsDetails) {
+            startRequest("status", "");
         }
     }
 
     function startRequest(action, key) {
         const nonce = requestNamespace + "-" + (++requestId);
         const argument = key ? hexEncode(key) : "''";
-        const command = "/usr/bin/python3 -B " + quote(backendPath) + " " + action + " " + argument + " " + nonce;
-        activeRequest = requestSource.createObject(root, { action: action, key: key, command: command });
+        const options = expanded ? "" : " --routing-only";
+        if (expanded && action === "status") {
+            needsDetails = false;
+        }
+        const command = "/usr/bin/python3 -B " + quote(backendPath) + " " + action + " " + argument + " " + nonce + options;
+        activeRequest = requestSource.createObject(root, { action: action, key: key, command: command, popupCycle: popupCycle });
         if (activeRequest) {
             requestTimeout.restart();
             activeRequest.connectSource(command);
@@ -161,6 +184,7 @@ PlasmoidItem {
             return;
         }
         requestTimeout.stop();
+        const acceptDetails = expanded && worker.popupCycle === popupCycle;
         worker.disconnectSource(worker.command);
         activeRequest = null;
         worker.destroy();
@@ -175,7 +199,7 @@ PlasmoidItem {
                 if (!reply || typeof reply.error !== "string") {
                     throw new Error("Missing backend status");
                 }
-                if (reply.apps !== undefined) {
+                if (reply.apps !== undefined && acceptDetails) {
                     if (!Array.isArray(reply.apps) || typeof reply.active !== "boolean" ||
                         !reply.apps.every(app => app && typeof app.key === "string" && app.key &&
                             typeof app.name === "string" && typeof app.icon === "string" &&
@@ -186,10 +210,12 @@ PlasmoidItem {
                     if (liveKeys.size !== reply.apps.length) {
                         throw new Error("Duplicate audio source key");
                     }
-                    recordingActive = reply.active;
                     confirmedUnlistedMutes = Boolean(reply.hasUnlistedMutes);
                     confirmedApps = reply.apps;
                     queuedActions = queuedActions.filter(entry => !entry.key || liveKeys.has(entry.key));
+                }
+                if (typeof reply.active === "boolean") {
+                    recordingActive = reply.active;
                 } else if (!reply.error) {
                     throw new Error("No audio source data");
                 }
@@ -198,7 +224,9 @@ PlasmoidItem {
                 errorMessage = i18n("Invalid backend response: %1", String(ex).slice(0, 240));
             }
         }
-        syncVisibleRows();
+        if (expanded) {
+            syncVisibleRows();
+        }
         Qt.callLater(root.startNextAction);
     }
 
@@ -209,6 +237,7 @@ PlasmoidItem {
             property string action
             property string key
             property string command
+            property int popupCycle
             engine: "executable"
             onNewData: function(source, data) {
                 if (source === worker.command) {
@@ -225,7 +254,7 @@ PlasmoidItem {
     }
 
     Timer {
-        interval: 1300
+        interval: root.expanded ? 1300 : 3500
         repeat: true
         running: true
         triggeredOnStart: true

@@ -2,13 +2,17 @@
 
 ## Current update
 
+- Load audio sources and application icons only while the popup is open. Use a slower capture and routing check while it is closed.
+
+## Previous update
+
 - Release each completed backend data source to prevent Plasma memory from growing with the polling history.
 - Coalesce rapid mute clicks, recover from backend timeouts, and keep the last confirmed list on request errors.
 - Restore only the saved capture ports from the current PipeWire session and keep failed restorations available for retry.
 - Show whether a source is linked to the Discord capture and fall back to bundled icons when app icons cannot load.
 - Restore the tray PNG at all supported hicolor sizes and keep backend requests locked while uninstalling.
 
-## Previous update
+## Earlier changes
 
 - Exclude Discord's own playback from the audio source list.
 - Remove the hide action and hidden-sources switch.

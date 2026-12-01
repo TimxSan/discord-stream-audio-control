@@ -11,6 +11,7 @@ def main():
     parser.add_argument('key', nargs='?', default='')
     parser.add_argument('nonce', nargs='?', default='0')
     parser.add_argument('--lock-fd', type=int)
+    parser.add_argument('--routing-only', action='store_true')
     args = parser.parse_args()
     if args.lock_fd is not None and args.action != 'reset':
         parser.error('--lock-fd requires reset')
@@ -20,7 +21,8 @@ def main():
         parser.error('Invalid audio source key')
     else:
         try:
-            result = handle('toggle-mute' if args.action == 'mute' else args.action, key, args.lock_fd)
+            result = handle('toggle-mute' if args.action == 'mute' else args.action, key, args.lock_fd,
+                            routing_only=args.routing_only)
         except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
             result = {'error': str(exc)[:500]}
         print(json.dumps(result, separators=(',', ':')))

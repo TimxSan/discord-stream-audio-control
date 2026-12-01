@@ -23,7 +23,7 @@ In **System Tray Settings → Entries**, find **Discord Stream Audio Control** a
 - Click the speaker icon next to an app to mute or unmute it for viewers, before or during a Discord screen share. The widget automatically saves and applies your selections across streams.
 - Select **Share all audio** to clear all saved mutes before or during a share and restore any muted audio in an active share.
 
-The list shows apps with a current audio output, including idle or muted sources. It excludes Discord's own playback. **Being shared** indicates that the app is linked to the Discord capture.
+The list updates while the popup is open and shows apps with a current audio output, including idle or muted sources. It excludes Discord's own playback. **Being shared** indicates that the app is linked to the Discord capture. The widget continues detecting Discord shares and applying saved mutes while the popup is closed.
 
 ## Update
 

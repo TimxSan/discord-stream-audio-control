@@ -17,6 +17,7 @@ STATE = STATE_DIR / 'session.json'
 LOCK = STATE_DIR / 'backend.lock'
 DISCORD_APP_KEYS = {'discord', 'discordcanary', 'discordptb', 'discorddevelopment',
                     'com.discordapp.discord', 'com.discordapp.discordcanary', 'com.discordapp.discordptb'}
+CAPTURE_PREFIX = 'discord_capture'
 ROUTING_ERRORS = (OSError, RuntimeError, subprocess.TimeoutExpired)
 
 
@@ -80,7 +81,7 @@ def app_name(node):
 
 def is_capture(node):
     props = properties(node)
-    return props.get('media.class') == 'Stream/Input/Audio' and str(props.get('node.name', '')).startswith('discord_capture')
+    return props.get('media.class') == 'Stream/Input/Audio' and str(props.get('node.name', '')).startswith(CAPTURE_PREFIX)
 
 
 def is_discord_playback(node):
@@ -297,10 +298,10 @@ def app_sort_key(app):
     return alphabetical, app['key'].casefold(), app['key']
 
 
-def response(graph, muted, errors):
+def response(graph, muted, errors, active=None):
     error = '; '.join(dict.fromkeys(errors))[:500]
     if graph is None:
-        return {'error': error}
+        return {'error': error} if active is None else {'error': error, 'active': active}
     resolver = ApplicationResolver()
     shared = {graph.outputs[output].source for (output, _), linked in graph.links.items()
               if linked and graph.outputs[output].selectable}
@@ -324,7 +325,7 @@ def response(graph, muted, errors):
     }
 
 
-def handle_locked(action, key, deadline, uninstalling):
+def handle_locked(action, key, deadline, uninstalling, routing_only):
     state = load_json(STATE)
     records = state.get('saved_links', {})
     if not isinstance(records, dict):
@@ -335,7 +336,14 @@ def handle_locked(action, key, deadline, uninstalling):
     if action == 'reset' and not records:
         if not uninstalling:
             save_preferences(config, set())
-        return None, set(), []
+        return None, set(), [], None
+
+    if routing_only and action == 'status' and not records:
+        capture_dump = command(deadline, 'pw-dump', CAPTURE_PREFIX + '*')
+        active = any(entry.get('type', '').endswith(':Node') and is_capture(entry)
+                     for entry in json.loads(capture_dump or '[]'))
+        if not active or not remembered:
+            return None, set(), [], active
 
     graph = build_graph(json.loads(command(deadline, 'pw-dump')))
     saved = current_saved_links(state, records, graph)
@@ -355,11 +363,11 @@ def handle_locked(action, key, deadline, uninstalling):
     if action == 'reset':
         if not errors and not uninstalling:
             save_preferences(config, remembered)
-        return None, set(), errors
-    return graph, remembered | saved.keys(), errors
+        return None, set(), errors, None
+    return None if routing_only else graph, remembered | saved.keys(), errors, graph.capture_active
 
 
-def handle(action, key='', lock_fd=None):
+def handle(action, key='', lock_fd=None, *, routing_only=False):
     deadline = time.monotonic() + 18
     module_path = Path(__file__)
     if not module_path.is_file():
@@ -379,7 +387,7 @@ def handle(action, key='', lock_fd=None):
                 time.sleep(0.05)
         if not module_path.is_file():
             raise RuntimeError('The widget has been removed')
-        graph, muted, errors = handle_locked(action, key, deadline, lock_fd is not None)
+        graph, muted, errors, active = handle_locked(action, key, deadline, lock_fd is not None, routing_only)
     finally:
         lock_file.close()
-    return response(graph, muted, errors)
+    return response(graph, muted, errors, active)
